@@ -18,6 +18,6 @@ export const people = ["Vignesh", "Maheswari", "Ravikumar", "Shivani"];
 
 export const yrs_options = ["Inf", ...Array.from({ length: 14 }, (_, i) => (i + 1).toString())];
 
-export const types_data = ["FD", "RD"];
+export const types_data = ["FD", "RD", "MF/Stock"];
 
 export const inv_filter_ways = ["Default", "Investment", "Maturity"];

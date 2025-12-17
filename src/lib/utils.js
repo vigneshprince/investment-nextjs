@@ -6,7 +6,7 @@ export function cn(...inputs) {
 }
 
 export function formatINR(number) {
-  if (number === undefined || number === null) return "₹0";
+  if (number === undefined || number === null || isNaN(number)) return "₹0";
   const isNegative = number < 0;
   const absNumber = Math.abs(number);
   

@@ -56,18 +56,27 @@ export default function Dashboard() {
         return false;
       }
       // Date Filter
-      if (filters.filterType !== "Default") {
-        // Data from server action are already Dates or ISO strings (we handled conversion in action but double check)
-        const dateToCheck = filters.filterType === "Maturity" ? inv.maturity_date : inv.invest_date;
-        const d = new Date(dateToCheck);
+      // Date Filter
+      const checkDate = (dateVal) => {
+        if (!dateVal) return false;
+        const d = new Date(dateVal);
         if (isNaN(d.getTime())) return false;
-        
-        if (d.getFullYear() !== filters.year) return false;
-        
-        if (filters.month) {
-          const monthName = format(d, "MMMM");
-          if (monthName !== filters.month) return false;
+        if (filters.year && d.getFullYear() !== filters.year) return false;
+        if (filters.month && format(d, "MMMM") !== filters.month) return false;
+        return true;
+      };
+
+      if (filters.filterType === "Default") {
+        // If year/month is selected, match if EITHER date satisfies the condition
+        if (filters.year || filters.month) {
+          if (!checkDate(inv.invest_date) && !checkDate(inv.maturity_date)) {
+            return false;
+          }
         }
+      } else {
+        // Specific Filter: Match ONLY the target date
+        const dateToCheck = filters.filterType === "Maturity" ? inv.maturity_date : inv.invest_date;
+        if (!checkDate(dateToCheck)) return false;
       }
       return true;
     });
@@ -124,7 +133,7 @@ export default function Dashboard() {
       search: "",
       person: "All",
       filterType: "Default",
-      year: new Date().getFullYear(),
+      year: "", // Clear year filter
       month: "",
     });
   };
@@ -140,6 +149,32 @@ export default function Dashboard() {
     setEditingInv(data);
     setIsFormOpen(true);
   };
+
+  const { existingNames, tickerMap, availableYears } = useMemo(() => {
+     const names = new Set();
+     const map = {};
+     const years = new Set();
+     
+     (investments || []).forEach(inv => {
+       if (inv.investment_name) {
+         names.add(inv.investment_name);
+         if (inv.type === "MF/Stock" && inv.ticker) {
+            map[inv.investment_name] = inv.ticker;
+         }
+       }
+       if (inv.invest_date) years.add(new Date(inv.invest_date).getFullYear());
+       if (inv.maturity_date) years.add(new Date(inv.maturity_date).getFullYear());
+     });
+
+     // Add current year just in case
+     years.add(new Date().getFullYear());
+
+     return {
+       existingNames: [...names].sort(),
+       tickerMap: map,
+       availableYears: [...years].sort((a,b) => b - a)
+     };
+  }, [investments]);
 
   return (
     <div className="min-h-screen bg-muted/10 p-8">
@@ -174,6 +209,7 @@ export default function Dashboard() {
                setFilters={setFilters} 
                onClear={clearFilters} 
                onRefresh={fetchData} 
+               availableYears={typeof availableYears !== 'undefined' ? availableYears : []}
              />
              <InvestmentTable 
                data={filteredData} 
@@ -213,6 +249,8 @@ export default function Dashboard() {
        >
           <InvestmentForm 
             initialData={editingInv} 
+            existingNames={existingNames}
+            tickerMap={tickerMap}
             onSubmit={handleAdd} 
             isSubmitting={false}
           />
@@ -220,4 +258,5 @@ export default function Dashboard() {
        <ChatAssistant onDraftCreate={handleDraft} />
     </div>
   );
+
 }

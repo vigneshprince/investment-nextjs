@@ -67,7 +67,7 @@ export async function POST(req) {
 
     // 3. Call Gemini
     const model = genAI.getGenerativeModel({ 
-        model: "gemini-1.5-flash",
+        model: "gemini-2.5-flash",
         generationConfig: { responseMimeType: "application/json" } // Force JSON response
     });
     

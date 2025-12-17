@@ -22,8 +22,8 @@ function AuthWrapper({ children }) {
     }
   }, [session, status, router, pathname, loading]);
 
-  const login = async () => {
-    await signIn("google", { callbackUrl: "/" });
+  const login = async (provider = "google", options = {}) => {
+    await signIn(provider, { callbackUrl: "/", ...options });
   };
 
   const logout = async () => {

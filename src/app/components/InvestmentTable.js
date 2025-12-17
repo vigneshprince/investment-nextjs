@@ -1,13 +1,114 @@
-import { format } from "date-fns";
+"use client";
+import { format, differenceInMonths, differenceInWeeks, differenceInDays, differenceInYears } from "date-fns";
 import { formatINR } from "@/lib/utils";
 import { Button } from "./ui/Button";
-import { Edit2, Trash2, Eye, Archive } from "lucide-react";
-import { Badge } from "./ui/Badge"; // Need to create optional Badge or just inline styles
+import { Edit2, Trash2, Eye, Archive, Loader2 } from "lucide-react";
+import { useStockPrices } from "@/hooks/useStockPrices";
 
 export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs }) {
+  const { prices, loading } = useStockPrices(data);
+
   if (!data || data.length === 0) {
     return <div className="text-center py-10 text-muted-foreground">No investments found.</div>;
   }
+
+  const getMaturityValue = (inv) => {
+    if (inv.type === 'MF/Stock') {
+       if (loading[inv.ticker]) return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />;
+       if (!inv.ticker) return <span className="text-gray-400 text-xs">No Ticker</span>;
+       
+       const currentPrice = prices[inv.ticker];
+       if (currentPrice && inv.buying_price && inv.investment_value) {
+          const units = parseFloat(inv.investment_value) / parseFloat(inv.buying_price);
+          const currentVal = units * currentPrice;
+          
+          // Calculate percentage change
+          const invested = parseFloat(inv.investment_value);
+          const change = currentVal - invested;
+          const changePercent = invested > 0 ? (change / invested) * 100 : 0;
+          const isPositive = change >= 0;
+
+          return (
+            <div className="flex flex-col items-end">
+               <span className={isPositive ? "text-green-600 font-medium" : "text-red-500 font-medium"}>
+                  {formatINR(currentVal)}
+               </span>
+               <div className="flex items-center gap-1 text-[10px]">
+                  <span className="text-muted-foreground">@{currentPrice}</span>
+                  <span className={isPositive ? "text-green-600" : "text-red-500"}>
+                     ({isPositive ? "+" : ""}{changePercent.toFixed(1)}%)
+                  </span>
+               </div>
+            </div>
+          );
+       }
+       return <span className="text-gray-400">-</span>;
+    }
+    return <span className="text-green-600 font-medium">{formatINR(inv.maturity_value)}</span>;
+  };
+
+  const getMaturityDate = (inv) => {
+    if (inv.type === 'MF/Stock') {
+      return <span className="text-gray-400">-</span>;
+    }
+    return inv.maturity_date ? format(inv.maturity_date, "dd/MM/yyyy") : "-";
+  };
+
+  const getInvestmentDisplay = (inv) => {
+    let amount = parseFloat(inv.investment_value) || 0;
+    let subtitle = null;
+
+    if (inv.type === 'RD' && inv.invest_date) {
+       // Calculate total invested so far for RD based on frequency
+       const start = new Date(inv.invest_date);
+       const end = inv.maturity_date ? new Date(Math.min(new Date(), new Date(inv.maturity_date))) : new Date();
+       
+       let installments = 0;
+       const freq = inv.freq || "Monthly";
+
+       if (freq === "Monthly") {
+         installments = differenceInMonths(end, start);
+         // Add 1 if we consider the starting month as paid immediately? 
+         // Standard convention: differenceInMonths(Feb 1, Jan 1) = 1. (Jan paid, Feb paid? No, just 1 month passed).
+         // If RD pays at start of month: Jan 1 (1st), Feb 1 (2nd).
+         // If today is Feb 2, diff is 1. We paid Jan 1 and Feb 1. So 2 installments.
+         // If today is Jan 31, diff is 0. We paid Jan 1. So 1 installment.
+         // So `difference + 1` seems correct for "Payment at start".
+         if (end >= start) installments += 1;
+       } else if (freq === "Weekly") {
+         installments = differenceInWeeks(end, start);
+         if (end >= start) installments += 1;
+       } else if (freq === "Daily") {
+         installments = differenceInDays(end, start);
+         if (end >= start) installments += 1;
+       } else if (freq === "Quarterly") {
+         installments = Math.floor(differenceInMonths(end, start) / 3);
+         if (end >= start) installments += 1;
+       } else if (freq === "Yearly") {
+         installments = differenceInYears(end, start);
+         if (end >= start) installments += 1;
+       } else {
+         // Default to Monthly
+         installments = differenceInMonths(end, start) + 1;
+       }
+       
+       // Cap installments if maturity reached (already handled by clamping end date, but ensure we don't exceed max expected?)
+       // For now, clamping end date to maturity_date is sufficient.
+       
+       installments = Math.max(1, installments);
+       amount = amount * installments;
+       subtitle = <span className="text-[10px] text-muted-foreground">{installments} installments ({freq})</span>;
+    } else if (inv.type === 'MF/Stock' && inv.buying_price > 0) {
+       subtitle = <span className="text-[10px] text-muted-foreground">@{inv.buying_price}</span>;
+    }
+
+    return (
+      <div className="flex flex-col items-end">
+        <span>{formatINR(amount)}</span>
+        {subtitle}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -32,18 +133,24 @@ export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs })
                 <p className="font-medium">{inv.person}</p>
               </div>
               <div>
+                <p className="text-muted-foreground text-xs">Invest Date</p>
+                <p className="font-medium">
+                  {inv.invest_date ? format(inv.invest_date, "dd/MM/yyyy") : "-"}
+                </p>
+              </div>
+              <div>
                 <p className="text-muted-foreground text-xs">Maturity Date</p>
                 <p className="font-medium">
-                  {inv.maturity_date ? format(inv.maturity_date, "dd/MM/yyyy") : "-"}
+                  {getMaturityDate(inv)}
                 </p>
               </div>
               <div>
                 <p className="text-muted-foreground text-xs">Invested</p>
-                <p className="font-medium">{formatINR(inv.investment_value)}</p>
+                {getInvestmentDisplay(inv)}
               </div>
               <div>
-                <p className="text-muted-foreground text-xs">Maturity Amount</p>
-                <p className="font-medium text-green-600">{formatINR(inv.maturity_value)}</p>
+                <p className="text-muted-foreground text-xs">Current/Mat Value</p>
+                <div className="font-medium">{getMaturityValue(inv)}</div>
               </div>
             </div>
 
@@ -75,7 +182,7 @@ export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs })
               <th className="px-4 py-3">Inv Date</th>
               <th className="px-4 py-3">Mat Date</th>
               <th className="px-4 py-3 text-right">Inv Amount</th>
-              <th className="px-4 py-3 text-right">Mat Amount</th>
+              <th className="px-4 py-3 text-right">Mat/Curr Amount</th>
               <th className="px-4 py-3 text-center">Actions</th>
             </tr>
           </thead>
@@ -97,13 +204,13 @@ export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs })
                   {inv.invest_date ? format(inv.invest_date, "dd/MM/yyyy") : "-"}
                 </td>
                 <td className="px-4 py-3 text-gray-600">
-                  {inv.maturity_date ? format(inv.maturity_date, "dd/MM/yyyy") : "-"}
+                  {getMaturityDate(inv)}
                 </td>
                 <td className="px-4 py-3 text-right font-medium">
-                  {formatINR(inv.investment_value)}
+                     {getInvestmentDisplay(inv)}
                 </td>
-                <td className="px-4 py-3 text-right text-green-600 font-medium">
-                  {formatINR(inv.maturity_value)}
+                <td className="px-4 py-3 text-right">
+                  {getMaturityValue(inv)}
                 </td>
                 <td className="px-4 py-3 text-center">
                   <div className="flex items-center justify-center gap-2">

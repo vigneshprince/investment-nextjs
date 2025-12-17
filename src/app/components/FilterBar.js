@@ -4,13 +4,14 @@ import { Button } from "./ui/Button";
 import { Search, RotateCcw } from "lucide-react";
 import { people, months, inv_filter_ways } from "@/lib/consts";
 
-export function FilterBar({ filters, setFilters, onClear, onRefresh }) {
+export function FilterBar({ filters, setFilters, onClear, onRefresh, availableYears = [] }) {
   const handleChange = (key, value) => {
     setFilters(prev => ({ ...prev, [key]: value }));
   };
 
   const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 10 }, (_, i) => currentYear - 5 + i);
+  // Use passed years or default if empty
+  const yearsList = availableYears && availableYears.length > 0 ? availableYears : Array.from({ length: 36 }, (_, i) => 2015 + i);
 
   return (
     <div className="space-y-4 mb-6">
@@ -74,11 +75,12 @@ export function FilterBar({ filters, setFilters, onClear, onRefresh }) {
         </div>
         <div>
           <label className="text-xs font-semibold text-muted-foreground mb-1 block">Year</label>
-          <Select // Using simple select for year/month for now
+          <Select 
             value={filters.year}
-            onChange={(e) => handleChange("year", parseInt(e.target.value))}
+            onChange={(e) => handleChange("year", e.target.value ? parseInt(e.target.value) : "")}
           >
-            {years.map(y => (
+            <option value="">All Years</option>
+            {yearsList.map(y => (
               <option key={y} value={y}>{y}</option>
             ))}
           </Select>

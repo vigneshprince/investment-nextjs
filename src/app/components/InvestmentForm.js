@@ -1,3 +1,4 @@
+"use client";
 import { useState, useEffect } from "react";
 import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
@@ -7,16 +8,13 @@ import { Textarea } from "./ui/Textarea";
 import { types_data, people, yrs_options, RD_options_list } from "@/lib/consts";
 import { calculateCumulativeInterest } from "@/lib/calculations";
 import { addYears, format } from "date-fns";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 
-// NOTE: File upload requires either Client SDK keys (missing) or a dedicated Server Action/API route handling FormData.
-// For now, disabling file upload or keeping it as a "to be implemented" feature to unblock the main flow.
-// If user really wants file uploads, we'd need to build a /api/upload route that uses firebase-admin.
+export function InvestmentForm({ initialData, existingNames = [], tickerMap = {}, onSubmit, isSubmitting }) {
 
-export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
   const [formData, setFormData] = useState({
     type: "FD",
-    person: people[0], // Default to first person
+    person: people[0], 
     investment_id: "",
     investment_name: "",
     invest_date: format(new Date(), "yyyy-MM-dd"),
@@ -28,11 +26,14 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
     maturity_value: 0,
     notes: "",
     docs: [], 
+    ticker: "", 
+    buying_price: 0, // NEW: Cost of 1 unit
     ...initialData,
   });
 
   const [uploading, setUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
+  const isStock = formData.type === "MF/Stock";
 
   useEffect(() => {
     if (initialData) {
@@ -54,6 +55,15 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
   const handleChange = (key, value) => {
     setFormData(prev => {
       const newData = { ...prev, [key]: value };
+      
+      // Auto-populate ticker if name matches an existing one
+      if (key === 'investment_name' && newData.type === 'MF/Stock' && tickerMap && tickerMap[value]) {
+         // Only replace if current ticker is empty or was auto-filled previously (hard to track)
+         // For now, simpler: if ticker field is empty or user just typed the name
+         if (!newData.ticker) {
+            newData.ticker = tickerMap[value];
+         }
+      }
       
       // Auto-calculate maturity date if years changed
       if (key === 'yrs') {
@@ -89,11 +99,6 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
     
     try {
       let uploadedDocs = [...(formData.docs || [])];
-
-      // Handle File Upload if selected (we need to add a file state or just use a ref/input)
-      // Since we didn't add the file input to state yet, let's fix that structure or use FormData directly.
-      // But typically we want to upload *before* or *during* submit.
-      // Let's assume we add a file input below and store the File object in state `selectedFile`.
     
       if (selectedFile) {
          const data = new FormData();
@@ -111,6 +116,7 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
         investment_value: Number(formData.investment_value),
         maturity_value: Number(formData.maturity_value),
         percent_return: Number(formData.percent_return),
+        buying_price: Number(formData.buying_price || 0),
         docs: uploadedDocs,
       };
 
@@ -157,24 +163,46 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
       </div>
 
       {/* ID and Name */}
-      <div className="grid grid-cols-2 gap-4">
-         <div>
-            <Label>Investment ID</Label>
-            <Input 
-              value={formData.investment_id} 
-              onChange={(e) => handleChange("investment_id", e.target.value)}
-              placeholder="e.g. INV001"
-            />
-         </div>
-         <div>
-            <Label>Investment Name</Label>
-            <Input 
-              value={formData.investment_name} 
-              onChange={(e) => handleChange("investment_name", e.target.value)}
-              placeholder="e.g. HDFC FD"
-            />
-         </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+         {!isStock && (
+           <div>
+              <Label>Investment ID</Label>
+              <Input 
+                value={formData.investment_id} 
+                onChange={(e) => handleChange("investment_id", e.target.value)}
+                placeholder="e.g. INV001"
+              />
+           </div>
+         )}
+          <div className={isStock ? "col-span-1 sm:col-span-2" : ""}>
+             <Label>Investment Name</Label>
+             <Input 
+               value={formData.investment_name} 
+               onChange={(e) => handleChange("investment_name", e.target.value)}
+               placeholder={isStock ? "e.g. Axis Bluechip Fund" : "e.g. HDFC FD"}
+               list="inv-names"
+             />
+             <datalist id="inv-names">
+                {existingNames?.map((name, i) => (
+                    <option key={i} value={name} />
+                ))}
+             </datalist>
+          </div>
       </div>
+
+      {isStock && (
+        <div className="w-full">
+           <Label>Google Finance Ticker / Link</Label>
+           <Input 
+             value={formData.ticker} 
+             onChange={(e) => handleChange("ticker", e.target.value)}
+             placeholder="e.g. .INX:INDEXSP"
+           />
+           <p className="text-[10px] text-muted-foreground mt-1">
+             Provide ticker (e.g. .INX:INDEXSP) or full URL.
+           </p>
+        </div>
+      )}
 
       {/* Dates */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -186,23 +214,27 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
             onChange={(e) => handleChange("invest_date", e.target.value)}
           />
         </div>
-        <div>
-          <Label>Maturity Date</Label>
-          <Input 
-            type="date"
-            value={formData.maturity_date}
-            onChange={(e) => handleChange("maturity_date", e.target.value)}
-          />
-        </div>
-        <div>
-          <Label>Duration (Yrs)</Label>
-          <Select 
-            value={formData.yrs} 
-            onChange={(e) => handleChange("yrs", e.target.value)}
-          >
-            {yrs_options.map(y => <option key={y} value={y}>{y}</option>)}
-          </Select>
-        </div>
+        {!isStock && (
+          <>
+            <div>
+              <Label>Maturity Date</Label>
+              <Input 
+                type="date"
+                value={formData.maturity_date}
+                onChange={(e) => handleChange("maturity_date", e.target.value)}
+              />
+            </div>
+            <div>
+              <Label>Duration (Yrs)</Label>
+              <Select 
+                value={formData.yrs} 
+                onChange={(e) => handleChange("yrs", e.target.value)}
+              >
+                {yrs_options.map(y => <option key={y} value={y}>{y}</option>)}
+              </Select>
+            </div>
+          </>
+        )}
       </div>
 
       {/* RD Frequency - Conditional */}
@@ -224,33 +256,83 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
             <Label>Investment Amount</Label>
             <Input 
               type="number"
-              value={formData.investment_value}
+              step="any"
+              value={formData.investment_value ?? ""}
               onChange={(e) => handleChange("investment_value", e.target.value)}
             />
          </div>
-         <div>
-            <Label>Interest Rate (%)</Label>
-            <Input 
-              type="number" 
-              step="0.1"
-              value={formData.percent_return}
-              onChange={(e) => handleChange("percent_return", e.target.value)}
-            />
-         </div>
-         <div>
-            <Label>Maturity Amount</Label>
-            <Input 
-              type="number"
-              value={formData.maturity_value}
-              readOnly 
-              onChange={(e) => handleChange("maturity_value", e.target.value)}
-            />
-         </div>
+         
+         {isStock && (
+            <div>
+               <Label>Buying Price (Unit Cost)</Label>
+               <div className="flex gap-2">
+                 <Input 
+                   type="number"
+                   step="any"
+                   value={formData.buying_price ?? 0}
+                   onChange={(e) => handleChange("buying_price", e.target.value)}
+                 />
+                 <Button 
+                   type="button" 
+                   variant="outline" 
+                   size="icon"
+                   onClick={async () => {
+                      if (!formData.ticker) {
+                        alert("Please enter a ticker first.");
+                        return;
+                      }
+                      setUploading(true); // Re-using uploading state for loader, or create new one
+                      try {
+                        const { getLatestPrice } = await import("@/app/actions/finance");
+                        const res = await getLatestPrice(formData.ticker);
+                        if (res.success) {
+                          handleChange("buying_price", res.price);
+                        } else {
+                          alert("Failed to fetch price: " + res.error);
+                        }
+                      } catch (err) {
+                        alert("Error fetching price");
+                      } finally {
+                        setUploading(false);
+                      }
+                   }}
+                   title="Fetch latest price from Google Finance"
+                 >
+                   <RefreshCw className="h-4 w-4" />
+                 </Button>
+               </div>
+            </div>
+         )}
+
+         {!isStock && (
+           <>
+             <div>
+                <Label>Interest Rate (%)</Label>
+                <Input 
+                  type="number" 
+                  step="0.1"
+                  value={formData.percent_return}
+                  onChange={(e) => handleChange("percent_return", e.target.value)}
+                />
+             </div>
+             <div>
+                <Label>Maturity Amount</Label>
+                <Input 
+                  type="number"
+                  value={formData.maturity_value}
+                  readOnly 
+                  onChange={(e) => handleChange("maturity_value", e.target.value)}
+                />
+             </div>
+           </>
+         )}
       </div>
       
-      <Button type="button" variant="secondary" onClick={handleCalculateInterest} className="w-full">
-        Calculate Interest
-      </Button>
+      {!isStock && (
+        <Button type="button" variant="secondary" onClick={handleCalculateInterest} className="w-full">
+          Calculate Interest
+        </Button>
+      )}
 
       {/* Notes */}
       <div>
@@ -261,20 +343,22 @@ export function InvestmentForm({ initialData, onSubmit, isSubmitting }) {
         />
       </div>
 
-      {/* File Upload */}
-      <div>
-        <Label>Proof / Certificate</Label>
-        <div className="mt-1 flex items-center gap-2">
-           <Input 
-             type="file" 
-             onChange={(e) => setSelectedFile(e.target.files[0])}
-             accept="image/*,application/pdf"
-           />
+      {/* File Upload - Hide for Stock */}
+      {!isStock && (
+        <div>
+          <Label>Proof / Certificate</Label>
+          <div className="mt-1 flex items-center gap-2">
+             <Input 
+               type="file" 
+               onChange={(e) => setSelectedFile(e.target.files[0])}
+               accept="image/*,application/pdf"
+             />
+          </div>
+          {formData.docs && formData.docs.length > 0 && (
+              <p className="text-xs text-green-600 mt-1">✓ {formData.docs.length} file(s) attached (previous)</p>
+          )}
         </div>
-        {formData.docs && formData.docs.length > 0 && (
-            <p className="text-xs text-green-600 mt-1">✓ {formData.docs.length} file(s) attached (previous)</p>
-        )}
-      </div>
+      )}
 
       <div className="flex justify-end pt-4">
         <Button type="submit" disabled={uploading || isSubmitting} className="w-full sm:w-auto">
