@@ -23,7 +23,7 @@ export default function Dashboard() {
   const [filters, setFilters] = useState({
     search: "",
     person: "All",
-    filterType: "Default",
+    filterType: "Investment",
     year: new Date().getFullYear(),
     month: "", // name of month
   });
@@ -70,7 +70,7 @@ export default function Dashboard() {
         return true;
       };
 
-      if (filters.filterType === "Default") {
+      if (filters.filterType === "Both") {
         // If year/month is selected, match if EITHER date satisfies the condition
         if (filters.year || filters.month) {
           if (!checkDate(inv.invest_date) && !checkDate(inv.maturity_date)) {
@@ -177,7 +177,7 @@ export default function Dashboard() {
     setFilters({
       search: "",
       person: "All",
-      filterType: "Default",
+      filterType: "Investment",
       year: "", // Clear year filter
       month: "",
     });

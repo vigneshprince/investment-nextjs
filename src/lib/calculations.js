@@ -1,6 +1,6 @@
 import { RD_options } from "./consts";
 import { differenceInDays, differenceInMonths, differenceInYears } from "date-fns";
-import { calculateRDTotalInvested } from "@/lib/rd_calculations";
+import { calculateRDTotalInvested } from "./rd_calculations";
 
 export function getDuration(startDate, endDate, unit) {
   const start = new Date(startDate);

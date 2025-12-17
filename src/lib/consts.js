@@ -20,4 +20,4 @@ export const yrs_options = ["Inf", ...Array.from({ length: 14 }, (_, i) => (i + 
 
 export const types_data = ["FD", "RD", "MF/Stock"];
 
-export const inv_filter_ways = ["Default", "Investment", "Maturity"];
+export const inv_filter_ways = ["Both", "Investment", "Maturity"];
