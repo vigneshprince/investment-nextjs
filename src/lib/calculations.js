@@ -1,5 +1,6 @@
 import { RD_options } from "./consts";
 import { differenceInDays, differenceInMonths, differenceInYears } from "date-fns";
+import { calculateRDTotalInvested } from "@/lib/rd_calculations";
 
 export function getDuration(startDate, endDate, unit) {
   const start = new Date(startDate);
@@ -64,4 +65,70 @@ export function calculateCumulativeInterest(invAmount, percent, matDate, invDate
 
     return principal * (((Math.pow(1 + rateDiv, totalFrequency) - 1) / rateDiv) * (1 + rateDiv));
   }
+}
+
+/**
+ * Calculates the current value of the investment as of today (compounded till now).
+ * @param {Object} inv Investment object
+ * @returns {number} Current compounded value
+ */
+export function calculateCurrentMaturity(inv) {
+  if (!inv.invest_date || !inv.maturity_date || !inv.investment_value) return 0;
+
+  const start = new Date(inv.invest_date);
+  const end = new Date(Math.min(new Date(), new Date(inv.maturity_date)));
+  
+  if (start > end) return Number(inv.investment_value) || 0;
+
+  const principal = Number(inv.investment_value) || 0;
+  const rate = Number(inv.percent_return) / 100;
+
+  if (rate === 0) {
+    if (inv.type === 'FD') return principal;
+    if (inv.type === 'RD') {
+       return calculateRDTotalInvested(inv);
+    }
+  }
+
+  if (inv.type === 'FD') {
+    // Formula for FD compounded: P * (1 + r/n)^(n*t)
+    // Assuming annual compounding if not specified, or match existing logic?
+    // Existing logic assumes n=1 (Annual).
+    const n = 1;
+    // Time in years (exact float)
+    const timeInYears = differenceInDays(end, start) / 365.0;
+    
+    return Math.floor(principal * Math.pow((1 + (rate / n)), (n * timeInYears)));
+
+  } else if (inv.type === 'RD') {
+    // For RD: Sum of FV of each installment paid so far.
+    // This is more precise than using the RD formula for partial periods.
+    // Or we can approximate: Treat as single RD created at start, with duration = time elapsed?
+    // The standard RD formula calculates maturity for a generic duration.
+    // Let's reuse the RD logic but with `end` as date.
+    
+    const freq = inv.freq || "Monthly";
+    const n = RD_options[freq] || 12; // compounding freq
+    const rateDiv = rate / n;
+    
+    // Total installments paid/due till now
+    let installments = 0;
+    
+    // We need exact duration in terms of frequency units for the RD formula to work "as a block".
+    // Alternatively, just calculate total accumulated amount if we stopped today?
+    // RD logic in calculateCumulativeInterest uses `getDuration` which returns integer units.
+    // Let's use getDuration for integer periods passed.
+    
+    const totalFrequency = getDuration(start, end, freq);
+    
+    // However, RD formula `P * (((1+r)^n - 1)/r) * (1+r)` calculates value of N installments.
+    // If we have paid `totalFrequency` installments, this formula gives the value.
+    // This assumes we paid regularly.
+    
+    if (rateDiv === 0) return principal * totalFrequency;
+    
+    return principal * (((Math.pow(1 + rateDiv, totalFrequency) - 1) / rateDiv) * (1 + rateDiv));
+  }
+  
+  return 0;
 }

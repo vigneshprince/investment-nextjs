@@ -1,20 +1,23 @@
 "use client";
-import { format, differenceInMonths, differenceInWeeks, differenceInDays, differenceInYears } from "date-fns";
+import { format } from "date-fns";
 import { formatINR } from "@/lib/utils";
 import { Button } from "./ui/Button";
 import { Edit2, Trash2, Eye, Archive, Loader2 } from "lucide-react";
-import { useStockPrices } from "@/hooks/useStockPrices";
+import { calculateRDTotalInvested } from "@/lib/rd_calculations";
+import { calculateCurrentMaturity } from "@/lib/calculations";
 
-export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs }) {
-  const { prices, loading } = useStockPrices(data);
 
+export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs, prices = {}, pricesLoading = {} }) {
+  // Use props if available, otherwise (optional fallback or just empty)
+  // But logic is cleaner if we just rely on parent
+  
   if (!data || data.length === 0) {
     return <div className="text-center py-10 text-muted-foreground">No investments found.</div>;
   }
 
   const getMaturityValue = (inv) => {
     if (inv.type === 'MF/Stock') {
-       if (loading[inv.ticker]) return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />;
+       if (pricesLoading[inv.ticker]) return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />;
        if (!inv.ticker) return <span className="text-gray-400 text-xs">No Ticker</span>;
        
        const currentPrice = prices[inv.ticker];
@@ -44,7 +47,20 @@ export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs })
        }
        return <span className="text-gray-400">-</span>;
     }
-    return <span className="text-green-600 font-medium">{formatINR(inv.maturity_value)}</span>;
+
+    // For FD and RD, calculate current value
+    const currentVal = calculateCurrentMaturity(inv);
+    
+    return (
+        <div className="flex flex-col items-end">
+            <span className="font-medium text-green-600">{formatINR(inv.maturity_value)}</span>
+            {currentVal > 0 && currentVal < inv.maturity_value && (
+               <span className="text-[10px] text-muted-foreground">
+                  Curr: {formatINR(currentVal)}
+               </span>
+            )}
+        </div>
+    );
   };
 
   const getMaturityDate = (inv) => {
@@ -58,53 +74,18 @@ export function InvestmentTable({ data, onEdit, onCloseInvestment, onViewDocs })
     let amount = parseFloat(inv.investment_value) || 0;
     let subtitle = null;
 
-    if (inv.type === 'RD' && inv.invest_date) {
-       // Calculate total invested so far for RD based on frequency
-       const start = new Date(inv.invest_date);
-       const end = inv.maturity_date ? new Date(Math.min(new Date(), new Date(inv.maturity_date))) : new Date();
-       
-       let installments = 0;
-       const freq = inv.freq || "Monthly";
-
-       if (freq === "Monthly") {
-         installments = differenceInMonths(end, start);
-         // Add 1 if we consider the starting month as paid immediately? 
-         // Standard convention: differenceInMonths(Feb 1, Jan 1) = 1. (Jan paid, Feb paid? No, just 1 month passed).
-         // If RD pays at start of month: Jan 1 (1st), Feb 1 (2nd).
-         // If today is Feb 2, diff is 1. We paid Jan 1 and Feb 1. So 2 installments.
-         // If today is Jan 31, diff is 0. We paid Jan 1. So 1 installment.
-         // So `difference + 1` seems correct for "Payment at start".
-         if (end >= start) installments += 1;
-       } else if (freq === "Weekly") {
-         installments = differenceInWeeks(end, start);
-         if (end >= start) installments += 1;
-       } else if (freq === "Daily") {
-         installments = differenceInDays(end, start);
-         if (end >= start) installments += 1;
-       } else if (freq === "Quarterly") {
-         installments = Math.floor(differenceInMonths(end, start) / 3);
-         if (end >= start) installments += 1;
-       } else if (freq === "Yearly") {
-         installments = differenceInYears(end, start);
-         if (end >= start) installments += 1;
-       } else {
-         // Default to Monthly
-         installments = differenceInMonths(end, start) + 1;
-       }
-       
-       // Cap installments if maturity reached (already handled by clamping end date, but ensure we don't exceed max expected?)
-       // For now, clamping end date to maturity_date is sufficient.
-       
-       installments = Math.max(1, installments);
-       amount = amount * installments;
-       subtitle = <span className="text-[10px] text-muted-foreground">{installments} installments ({freq})</span>;
+    if (inv.type === 'RD') {
+       amount = calculateRDTotalInvested(inv);
+       // Optional: We could show installment count if we wanted, but amount is the request.
+       // "Card as the multiple of initial amount * frequency"
+       subtitle = <span className="text-[10px] text-muted-foreground">{inv.freq || "Monthly"}</span>;
     } else if (inv.type === 'MF/Stock' && inv.buying_price > 0) {
        subtitle = <span className="text-[10px] text-muted-foreground">@{inv.buying_price}</span>;
     }
 
     return (
-      <div className="flex flex-col items-end">
-        <span>{formatINR(amount)}</span>
+      <div className="flex flex-col">
+        <span className="font-medium">{formatINR(amount)}</span>
         {subtitle}
       </div>
     );

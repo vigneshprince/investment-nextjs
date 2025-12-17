@@ -11,10 +11,15 @@ import { Button } from "./components/ui/Button";
 import { Plus, LogOut } from "lucide-react";
 import { format } from "date-fns";
 import { ChatAssistant } from "./components/ChatAssistant";
+import { useStockPrices } from "@/hooks/useStockPrices";
+import { calculateRDTotalInvested } from "@/lib/rd_calculations";
+import { calculateCurrentMaturity } from "@/lib/calculations";
 
 export default function Dashboard() {
   const [investments, setInvestments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const { prices, loading: pricesLoading } = useStockPrices(investments); // Lifted state
+
   const [filters, setFilters] = useState({
     search: "",
     person: "All",
@@ -56,7 +61,6 @@ export default function Dashboard() {
         return false;
       }
       // Date Filter
-      // Date Filter
       const checkDate = (dateVal) => {
         if (!dateVal) return false;
         const d = new Date(dateVal);
@@ -82,14 +86,55 @@ export default function Dashboard() {
     });
   }, [investments, filters]);
 
+
+
+
   // Derived Stats
   const stats = useMemo(() => {
-    return filteredData.reduce((acc, curr) => ({
-      total: acc.total + (Number(curr.investment_value) || 0),
-      maturity: acc.maturity + (Number(curr.maturity_value) || 0),
-      count: acc.count + 1
-    }), { total: 0, maturity: 0, count: 0 });
-  }, [filteredData]);
+    return filteredData.reduce((acc, curr) => {
+      let matValue = 0;
+      let investedAmount = Number(curr.investment_value) || 0;
+      
+      // Dynamic RD Calculation
+      if (curr.type === 'RD') {
+         investedAmount = calculateRDTotalInvested(curr);
+         // For RD, Maturity scorecard should be current accumulated value
+         matValue = calculateCurrentMaturity(curr);
+      } else if (curr.type === 'FD') {
+         matValue = calculateCurrentMaturity(curr);
+      } else {
+         // Fallback for others or if not RD/FD/Stock
+         matValue = Number(curr.maturity_value) || 0;
+      }
+      
+      // Dynamic Maturity Calculation for MF/Stock
+      if (curr.type === 'MF/Stock' && curr.ticker && prices[curr.ticker] && curr.buying_price > 0) {
+         const units = Number(curr.investment_value) / Number(curr.buying_price);
+         if (!isNaN(units)) {
+            matValue = units * prices[curr.ticker];
+         }
+      } else if (curr.type === 'MF/Stock') {
+         // Fallback if no live price, use invested amount as proxy or 0 if truly unknown?
+         // Or maybe use manually entered maturity value if available?
+         // Usually for MF, we track current value.
+         // If we have manual maturity value (e.g. from historical entry), use it.
+         matValue = Number(curr.maturity_value) || 0;
+         if (matValue === 0) matValue = investedAmount; // Fallback to invested if no mat value
+      }
+
+      return {
+        total: acc.total + investedAmount,
+        maturity: acc.maturity + matValue,
+        count: acc.count + 1
+      };
+
+      return {
+        total: acc.total + investedAmount,
+        maturity: acc.maturity + matValue,
+        count: acc.count + 1
+      };
+    }, { total: 0, maturity: 0, count: 0 });
+  }, [filteredData, prices]);
 
   // Handlers
   const handleAdd = async (data) => {
@@ -214,6 +259,8 @@ export default function Dashboard() {
              <InvestmentTable 
                data={filteredData} 
                onEdit={handleEdit} 
+               prices={prices}
+               pricesLoading={pricesLoading} 
                onCloseInvestment={handleCloseInvestment}
                onViewDocs={async (inv) => {
                  if(inv.docs && inv.docs.length > 0) {

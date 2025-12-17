@@ -8,7 +8,7 @@ import { Textarea } from "./ui/Textarea";
 import { types_data, people, yrs_options, RD_options_list } from "@/lib/consts";
 import { calculateCumulativeInterest } from "@/lib/calculations";
 import { addYears, format } from "date-fns";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Calculator } from "lucide-react";
 
 export function InvestmentForm({ initialData, existingNames = [], tickerMap = {}, onSubmit, isSubmitting }) {
 
@@ -33,6 +33,7 @@ export function InvestmentForm({ initialData, existingNames = [], tickerMap = {}
 
   const [uploading, setUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [showReverseCalc, setShowReverseCalc] = useState(false);
   const isStock = formData.type === "MF/Stock";
 
   useEffect(() => {
@@ -271,6 +272,7 @@ export function InvestmentForm({ initialData, existingNames = [], tickerMap = {}
                    step="any"
                    value={formData.buying_price ?? 0}
                    onChange={(e) => handleChange("buying_price", e.target.value)}
+                   className="w-full [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                  />
                  <Button 
                    type="button" 
@@ -281,7 +283,7 @@ export function InvestmentForm({ initialData, existingNames = [], tickerMap = {}
                         alert("Please enter a ticker first.");
                         return;
                       }
-                      setUploading(true); // Re-using uploading state for loader, or create new one
+                      setUploading(true); 
                       try {
                         const { getLatestPrice } = await import("@/app/actions/finance");
                         const res = await getLatestPrice(formData.ticker);
@@ -300,7 +302,96 @@ export function InvestmentForm({ initialData, existingNames = [], tickerMap = {}
                  >
                    <RefreshCw className="h-4 w-4" />
                  </Button>
+                 <Button
+                   type="button"
+                   variant={showReverseCalc ? "secondary" : "outline"}
+                   size="icon"
+                   onClick={() => setShowReverseCalc(!showReverseCalc)}
+                   title="Calculate Buying Price from Current Value"
+                 >
+                    <Calculator className="h-4 w-4" />
+                 </Button>
                </div>
+               
+               {showReverseCalc && (
+                  <div className="mt-2 p-3 bg-muted/50 rounded-md border border-dashed border-gray-200 w-full sm:w-[280px]">
+                     <Label className="text-[10px] text-muted-foreground mb-1.5 block font-medium">
+                        Calculate Unit Cost from Current Value
+                     </Label>
+                     <div className="flex gap-2">
+                        <Input 
+                           type="number" 
+                           placeholder="Current Value (₹)" 
+                           className="h-8 text-xs bg-white w-full [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                           id="current-val-calc"
+                           onKeyDown={async (e) => {
+                              if (e.key === 'Enter') {
+                                 e.preventDefault();
+                                 const val = parseFloat(e.currentTarget.value);
+                                 if (!val || val <= 0) return alert("Enter valid current value");
+                                 if (!formData.ticker) return alert("Enter ticker first");
+                                 if (!formData.investment_value) return alert("Enter investment value first");
+                                 
+                                 setUploading(true);
+                                 try {
+                                    const { getLatestPrice } = await import("@/app/actions/finance");
+                                    const res = await getLatestPrice(formData.ticker);
+                                    if (res.success) {
+                                       const currentPrice = res.price;
+                                       const investment = parseFloat(formData.investment_value);
+                                       if (investment > 0 && currentPrice > 0) {
+                                          const calculatedBuyingPrice = (investment * currentPrice) / val;
+                                          handleChange("buying_price", calculatedBuyingPrice.toFixed(4));
+                                          setShowReverseCalc(false); // Close on success
+                                       }
+                                    } else {
+                                       alert("Failed to fetch price");
+                                    }
+                                 } finally {
+                                    setUploading(false);
+                                 }
+                              }
+                           }}
+                        />
+                        <Button 
+                           type="button"
+                           variant="default"
+                           size="sm"
+                           className="h-8 text-xs px-3 shrink-0"
+                           onClick={async () => {
+                              const input = document.getElementById("current-val-calc");
+                              const val = parseFloat(input?.value);
+                              if (!val || val <= 0) return alert("Enter valid current value");
+                              if (!formData.ticker) return alert("Enter ticker first");
+                              if (!formData.investment_value) return alert("Enter investment value first");
+                              
+                              setUploading(true);
+                              try {
+                                 const { getLatestPrice } = await import("@/app/actions/finance");
+                                 const res = await getLatestPrice(formData.ticker);
+                                 if (res.success) {
+                                    const currentPrice = res.price;
+                                    const investment = parseFloat(formData.investment_value);
+                                    if (investment > 0 && currentPrice > 0) {
+                                       const calculatedBuyingPrice = (investment * currentPrice) / val;
+                                       handleChange("buying_price", calculatedBuyingPrice.toFixed(4));
+                                       setShowReverseCalc(false);
+                                    }
+                                 } else {
+                                    alert("Failed to fetch price: " + res.error);
+                                 }
+                              } catch(e) {
+                                 alert("Error");
+                              } finally {
+                                 setUploading(false);
+                              }
+                           }}
+                        >
+                           Auto-fill
+                        </Button>
+                     </div>
+                  </div>
+               )}
             </div>
          )}
 
